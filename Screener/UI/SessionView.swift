@@ -62,11 +62,7 @@ struct SessionView: View {
                                                        getClipboard: { model.clipboard.fetchFromMac() },
                                                        sendClipboard: { model.clipboard.sendToMac() },
                                                        openCoach: { showCoach = true },
-                                                       switchMac: switchMac,
-                                                       togglePictureInPicture: pip?.isSupported == true
-                                                           ? { pip?.toggle() } : nil,
-                                                       pictureInPicturePossible: pip?.isPossible ?? false,
-                                                       pictureInPictureActive: pip?.isActive ?? false))
+                                                       switchMac: switchMac))
             if landscapeHint && !showCoach {
                 LandscapeHint()
                     .onTapGesture { landscapeHint = false }
@@ -94,6 +90,8 @@ struct SessionView: View {
         .animation(.easeInOut(duration: 0.3), value: landscapeHint)
         .onChange(of: scenePhase, initial: true) { _, phase in
             privacyCover.phaseChanged(to: PrivacyCoverPolicy.Phase(phase))
+            // PiP is for while the app is away: back in front, it goes.
+            if phase == .active { pip?.returnToApp() }
         }
         .onAppear { setUpPictureInPicture() }
         .onDisappear {

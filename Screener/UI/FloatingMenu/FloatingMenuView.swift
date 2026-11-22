@@ -107,10 +107,6 @@ struct SessionControls {
     var openCoach: (() -> Void)? = nil
     /// "Switch Mac": the saved Macs to switch to (nil: no tile).
     var switchMac: MacSwitcher? = nil
-    /// "Picture in Picture": starts / stops PiP (nil: unsupported, no tile).
-    var togglePictureInPicture: (() -> Void)? = nil
-    var pictureInPicturePossible = false
-    var pictureInPictureActive = false
 }
 
 struct FloatingMenuView: View {
@@ -357,8 +353,7 @@ private struct ControlPanel: View {
     }
 
     private func tileGrid(_ section: ControlMenuLayout.Section) -> some View {
-        let tiles = ControlMenuLayout.tiles(section, pictureInPicture: controls.togglePictureInPicture != nil,
-                                            switchMac: controls.switchMac != nil)
+        let tiles = ControlMenuLayout.tiles(section, switchMac: controls.switchMac != nil)
         return LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6),
                                         count: ControlMenuLayout.columns), spacing: 6) {
             ForEach(Array(tiles.enumerated()), id: \.offset) { _, t in tileView(t) }
@@ -437,17 +432,6 @@ private struct ControlPanel: View {
                 menu.findCursor()
             }
             .disabled(!controls.inputAvailable)
-        case .pictureInPicture:
-            if let togglePiP = controls.togglePictureInPicture {
-                tile("Picture in Picture", controls.pictureInPictureActive ? "pip.exit" : "pip.enter",
-                     selected: controls.pictureInPictureActive,
-                     hint: "Keeps the Mac in a floating window while you use other apps.") {
-                    expanded = false
-                    togglePiP()
-                }
-                .disabled(!controls.pictureInPictureActive && !controls.pictureInPicturePossible)
-                .accessibilityValue(controls.pictureInPictureActive ? "On" : "Off")
-            }
         case .getClipboard:
             tile(clipboardFlash?.tile == 0 ? clipboardFlash!.text : "Get", "doc.on.clipboard",
                  label: "Get Clipboard", hint: "Copies the Mac's clipboard text to this device.") {

@@ -6,45 +6,44 @@ import XCTest
 final class ControlMenuLayoutTests: XCTestCase {
     typealias L = ControlMenuLayout
 
-    private func all(pip: Bool, switchMac: Bool) -> [L.Tile] {
-        L.Section.allCases.flatMap { L.tiles($0, pictureInPicture: pip, switchMac: switchMac) }
+    private func all(switchMac: Bool) -> [L.Tile] {
+        L.Section.allCases.flatMap { L.tiles($0, switchMac: switchMac) }
     }
 
     func testSectionsAreGroupedKeyboardShortcutsViewClipboardSession() {
         XCTAssertEqual(L.Section.allCases.map(\.title),
                        ["Keyboard", "Mac Shortcuts", "View", "Clipboard", "Session"])
-        XCTAssertEqual(L.tiles(.keyboard, pictureInPicture: true, switchMac: true), [.keyboard, .typePassword])
-        XCTAssertEqual(L.tiles(.view, pictureInPicture: true, switchMac: true),
-                       [.display, .touchMode, .findCursor, .pictureInPicture])
-        XCTAssertEqual(L.tiles(.clipboard, pictureInPicture: true, switchMac: true),
+        XCTAssertEqual(L.tiles(.keyboard, switchMac: true), [.keyboard, .typePassword])
+        XCTAssertEqual(L.tiles(.view, switchMac: true),
+                       [.display, .touchMode, .findCursor])
+        XCTAssertEqual(L.tiles(.clipboard, switchMac: true),
                        [.getClipboard, .sendClipboard, .autoClipboard])
-        XCTAssertEqual(L.tiles(.session, pictureInPicture: true, switchMac: true),
+        XCTAssertEqual(L.tiles(.session, switchMac: true),
                        [.mute, .switchMac, .more, .disconnect])
         // The shortcuts section is the ShortcutAction grid, no tiles.
-        XCTAssertTrue(L.tiles(.shortcuts, pictureInPicture: true, switchMac: true).isEmpty)
+        XCTAssertTrue(L.tiles(.shortcuts, switchMac: true).isEmpty)
     }
 
     func testEveryTileAppearsOnceAndDisconnectIsLast() {
-        let tiles = all(pip: true, switchMac: true)
+        let tiles = all(switchMac: true)
         for t in tiles { XCTAssertEqual(tiles.filter { $0 == t }.count, 1, "\(t)") }
-        XCTAssertEqual(tiles.count, 13)
+        XCTAssertEqual(tiles.count, 12)
         XCTAssertEqual(tiles.last, .disconnect)
         // No section needs more than one row.
         for s in L.Section.allCases {
-            XCTAssertLessThanOrEqual(L.tiles(s, pictureInPicture: true, switchMac: true).count, L.columns)
+            XCTAssertLessThanOrEqual(L.tiles(s, switchMac: true).count, L.columns)
         }
     }
 
-    func testPictureInPictureAndSwitchMacOnlyWhenOffered() {
-        let tiles = all(pip: false, switchMac: false)
-        XCTAssertFalse(tiles.contains(.pictureInPicture))
+    func testSwitchMacOnlyWhenOffered() {
+        let tiles = all(switchMac: false)
         XCTAssertFalse(tiles.contains(.switchMac))
         XCTAssertTrue(tiles.contains(.disconnect))
     }
 
     func testRarelyNeededItemsLiveUnderMore() {
         XCTAssertEqual(L.MoreItem.allCases, [.stats, .gestureHelp, .shareLog])
-        XCTAssertTrue(all(pip: false, switchMac: false).contains(.more))
+        XCTAssertTrue(all(switchMac: false).contains(.more))
     }
 
     func testIdlePillStaysFindable() {

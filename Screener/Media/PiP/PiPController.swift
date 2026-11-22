@@ -13,6 +13,15 @@
 // is up (AudioSessionArbiter) — PiP needs it, and the Mac's audio keeps
 // playing in the background with it (UIBackgroundModes: audio).
 //
+// PiP never starts over the app: only as it leaves the foreground, and it
+// stops when the app is in front again (`returnToApp`). iPadOS never starts
+// a sample-buffer PiP by itself (`canStartPictureInPictureAutomaticallyFromInline`
+// had no effect on device, layer visible or not, with a running timebase or
+// playing audio), so this class starts it on the scene's `willDeactivate` —
+// the last moment `startPictureInPicture` is allowed (from the background it
+// fails: the scene is no longer foreground). PiP closing deactivates the
+// scene for a moment too; that one is ignored (`restartGuard`).
+//
 // The session policy lives in SessionCoordinator / LifecyclePolicy: this
 // class only reports `willStart` / `didStop(restoring:)`. SessionView wires
 // them and decides `autoStart` (Settings → "Picture in Picture when leaving
@@ -47,6 +56,13 @@ final class PiPController: NSObject {
     @ObservationIgnored private var autoStart = false
     @ObservationIgnored private var feeding = false
     @ObservationIgnored private var audioClaimed = false
+    @ObservationIgnored private var isShutDown = false
+    /// The scene whose deactivation starts PiP (the host view's).
+    @ObservationIgnored private weak var scene: UIScene?
+    @ObservationIgnored private var deactivateObserver: NSObjectProtocol?
+    /// When PiP last went away: its own scene blip must not restart it.
+    @ObservationIgnored private var lastStop: ContinuousClock.Instant?
+    private static let restartGuard: Duration = .seconds(1)
     /// Read by the (nonisolated) playback delegate.
     @ObservationIgnored private let paused = LockedValue(false)
 
@@ -58,15 +74,41 @@ final class PiPController: NSObject {
         feeder = PiPFrameFeeder(store: store) { sample in renderer.enqueue(sample) }
     }
 
-    /// The host view is in a window: PiP can be set up (idempotent).
-    func layerDidMoveToWindow() {
-        guard controller == nil, isSupported else { return }
+    /// The host view is in `window`: PiP can be set up (idempotent).
+    func layerDidMoveToWindow(_ window: UIWindow) {
+        guard isSupported else { return }
+        observeDeactivation(of: window.windowScene)
+        guard controller == nil else { return }
+        makeController()
+    }
+
+    private func observeDeactivation(of s: UIScene?) {
+        guard let s, s !== scene else { return }
+        scene = s
+        if let deactivateObserver { NotificationCenter.default.removeObserver(deactivateObserver) }
+        deactivateObserver = NotificationCenter.default.addObserver(
+            forName: UIScene.willDeactivateNotification, object: s, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.appWillLeave() }
+        }
+    }
+
+    /// The scene is about to leave the foreground: start PiP now if armed.
+    private func appWillLeave() {
+        guard autoStart, !isShutDown, let controller, !controller.isPictureInPictureActive,
+              controller.isPictureInPicturePossible else { return }
+        if let lastStop, ContinuousClock.now - lastStop < Self.restartGuard { return }
+        Log.app.info("pip: app leaving, starting")
+        feeder?.refresh()
+        controller.startPictureInPicture()
+    }
+
+    /// The AVPictureInPictureController for the layer.
+    private func makeController() {
         let source = AVPictureInPictureController.ContentSource(sampleBufferDisplayLayer: displayLayer,
                                                                 playbackDelegate: self)
         let pip = AVPictureInPictureController(contentSource: source)
         pip.delegate = self
         pip.requiresLinearPlayback = true
-        pip.canStartPictureInPictureAutomaticallyFromInline = autoStart
         possibleObservation = pip.observe(\.isPictureInPicturePossible, options: [.initial, .new]) { [weak self] p, _ in
             let possible = p.isPictureInPicturePossible
             Task { @MainActor in self?.isPossible = possible }
@@ -83,27 +125,28 @@ final class PiPController: NSObject {
         updateRate()
     }
 
-    /// Start PiP automatically when the app leaves the foreground.
-    func setAutoStart(_ on: Bool) {
-        autoStart = on
-        controller?.canStartPictureInPictureAutomaticallyFromInline = on
-    }
-
-    func start() {
-        guard let controller, !controller.isPictureInPictureActive else { return }
-        feeder?.refresh()
-        controller.startPictureInPicture()
-    }
+    /// Start PiP when the app leaves the foreground (`appWillLeave`).
+    func setAutoStart(_ on: Bool) { autoStart = on }
 
     func stop() {
         guard let controller, controller.isPictureInPictureActive else { return }
         controller.stopPictureInPicture()
     }
 
-    func toggle() { isActive ? stop() : start() }
+    /// The app is in front again (e.g. reopened from the Home Screen rather
+    /// than PiP's "return to app"): PiP only shows while the app is away.
+    /// Counts as a restore, so the session carries on.
+    func returnToApp() {
+        guard let controller, controller.isPictureInPictureActive else { return }
+        restoring = true
+        controller.stopPictureInPicture()
+    }
 
     /// The session view is going away: stop PiP and feeding, release audio.
     func shutdown() {
+        isShutDown = true
+        if let deactivateObserver { NotificationCenter.default.removeObserver(deactivateObserver) }
+        deactivateObserver = nil
         stop()
         setAutoStart(false)
         setFeeding(false)
@@ -142,6 +185,7 @@ final class PiPController: NSObject {
         Log.app.info("pip: stopped (\(restored ? "restoring the app" : "closed"))")
         isActive = false
         paused.value = false
+        lastStop = .now
         updateRate()
         onDidStop?(restored)
     }
@@ -149,6 +193,8 @@ final class PiPController: NSObject {
     fileprivate func failedToStart(_ error: Error) {
         Log.app.error("pip: failed to start: \(error.localizedDescription)")
         isActive = false
+        restoring = false
+        lastStop = .now
         updateRate()
         onDidStop?(false)
     }
@@ -234,7 +280,7 @@ final class PiPLayerHostView: UIView {
             if let controller {
                 layer.addSublayer(controller.displayLayer)
                 setNeedsLayout()
-                if window != nil { controller.layerDidMoveToWindow() }
+                if let window { controller.layerDidMoveToWindow(window) }
             }
         }
     }
@@ -258,6 +304,6 @@ final class PiPLayerHostView: UIView {
 
     override func didMoveToWindow() {
         super.didMoveToWindow()
-        if window != nil { controller?.layerDidMoveToWindow() }
+        if let window { controller?.layerDidMoveToWindow(window) }
     }
 }

@@ -5,7 +5,7 @@
 // picture (PiPCompositor) into a sample buffer for `sink`, rate-limited:
 //   * `.inline` — a session is up but PiP is not showing: a few pictures a
 //     second, so the layer always has a recent picture for PiP to start from
-//     (manually, or automatically when the app leaves the foreground);
+//     (automatically, when the app leaves the foreground);
 //   * `.live` — PiP is showing: up to 30 pictures a second;
 //   * `.frozen` — the user pressed pause in the PiP window: the picture holds;
 //   * `.off` — no session: nothing.

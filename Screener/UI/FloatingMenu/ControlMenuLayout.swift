@@ -27,7 +27,7 @@ enum ControlMenuLayout {
     /// A tile in a section's grid.
     enum Tile: Equatable, Sendable {
         case keyboard, typePassword
-        case display, touchMode, findCursor, pictureInPicture
+        case display, touchMode, findCursor
         case getClipboard, sendClipboard, autoClipboard
         case mute, switchMac, more, disconnect
     }
@@ -40,13 +40,14 @@ enum ControlMenuLayout {
     /// Tiles per grid row (every section: the same tile width).
     static let columns = 4
 
-    /// A section's tiles. `pictureInPicture` / `switchMac`: the session
-    /// offers them (SessionControls).
-    static func tiles(_ section: Section, pictureInPicture: Bool, switchMac: Bool) -> [Tile] {
+    /// A section's tiles. `switchMac`: the session offers it (SessionControls).
+    /// Picture in Picture has no tile: it starts only when the app leaves the
+    /// foreground (Settings), never over the app itself.
+    static func tiles(_ section: Section, switchMac: Bool) -> [Tile] {
         switch section {
         case .keyboard: [.keyboard, .typePassword]
         case .shortcuts: []
-        case .view: [.display, .touchMode, .findCursor] + (pictureInPicture ? [.pictureInPicture] : [])
+        case .view: [.display, .touchMode, .findCursor]
         case .clipboard: [.getClipboard, .sendClipboard, .autoClipboard]
         case .session: [.mute] + (switchMac ? [.switchMac] : []) + [.more, .disconnect]
         }
