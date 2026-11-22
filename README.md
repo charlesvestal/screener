@@ -12,7 +12,7 @@ High Performance mode is the protocol Apple's own Screen Sharing app uses betwee
 - HEVC Range Extensions 4:4:4 video (full chroma, so small text stays crisp), decoded in hardware with VideoToolbox and drawn with Metal.
 - Adaptive bitrate up to ~60 Mbps (see [How it works](#how-it-works)). Unchanged parts of the screen cost nothing, and loss recovery keeps decoding whenever the lost pictures weren't needed.
 - The Mac's audio (AAC-ELD, 48 kHz stereo) through a jitter buffer, with mute.
-- Picture in Picture: keep an eye on the Mac while you use another app.
+- Picture in Picture when you leave the app (Settings): keep an eye on the Mac while you use another app.
 
 **Touch and pointer**
 - Two touch modes: **Trackpad**, where your finger moves a relative cursor with speed-dependent acceleration (the default), and **Touch**, where the cursor goes wherever you tap.
@@ -25,13 +25,14 @@ High Performance mode is the protocol Apple's own Screen Sharing app uses betwee
 
 **Keyboard**
 - Hardware keyboard passthrough, including the chords iPadOS normally keeps for caret movement (⌥←, ⌘→, ⌥⌫, …) and key repeat. Option is sent as Option, and Option-typed characters (™, é, @ on European layouts) arrive as typed.
+- ⌥Tab drives the Mac's app switcher, since iPadOS keeps ⌘Tab for itself: hold ⌥, tap Tab (⇧Tab, `, arrows, Q and H work too), release ⌥ to switch. Other ⌥ shortcuts are unchanged.
 - A software keyboard with an accessory row (Esc, Tab, arrows, function keys, …).
 
 **Control menu**
 - A floating, draggable menu (⌘⌥M on a hardware keyboard), grouped into Keyboard, Mac Shortcuts, View, Clipboard and Session:
   - sticky modifiers (tap ⌘ ⌥ ⌃ ⇧ to latch, tap twice to lock) and special keys;
   - Mac shortcuts that iPadOS would otherwise intercept (App Switcher, Spotlight, Mission Control, App Exposé, Show Desktop, Lock Screen, Force Quit, screenshots);
-  - display mode, touch mode, Find Cursor and Picture in Picture;
+  - display mode, touch mode and Find Cursor;
   - clipboard actions, mute, a Mac switcher, and live stats.
 
 **Display**
