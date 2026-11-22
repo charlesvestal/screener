@@ -113,7 +113,8 @@
 //     UIKeyCommands with wantsPriorityOverSystemBehavior and forwarded as a
 //     key tap (`forwardedChords`). System-reserved chords (⌘Tab, ⌘Space, ⌘H,
 //     ⌘⇧3/4/5, Globe chords) never reach any app: the floating menu's Mac
-//     Shortcuts send those.
+//     Shortcuts send those, and ⌥Tab drives the Mac's ⌘Tab switcher
+//     (AppSwitcherChord).
 //   - On-screen keyboard: characters and Delete get the sticky modifiers.
 //     Under ⌘/⌥/⌃ a character goes as its unshifted US keysym (+ Shift if it
 //     needed one), as a hardware chord does; under ⇧ alone as the shifted US
@@ -287,6 +288,8 @@ final class RemoteInputView: UIView, UIPointerInteractionDelegate, UIGestureReco
     private lazy var lightImpact = UIImpactFeedbackGenerator(style: .light, view: self)
     private lazy var mediumImpact = UIImpactFeedbackGenerator(style: .medium, view: self)
     private var keys = HardwareKeyState()
+    /// ⌥Tab → the Mac's ⌘Tab (AppSwitcherChord.swift).
+    private var appSwitcher = AppSwitcherChord()
     private let repeater: KeyRepeater
     private var wheel = WheelScroll()
     private var trackpadScroll = PixelScroll()
@@ -1274,10 +1277,7 @@ final class RemoteInputView: UIView, UIPointerInteractionDelegate, UIGestureReco
                         + "flags 0x\(String(flags.rawValue, radix: 16)) gc \(keyArbiter.gcActive)")
         #endif
         guard keyArbiter.gcActive else {
-            if !down { noteKeyTester(source: "UIKit", down: false, usage: usage, flags: flags, keysym: keys.keysym(of: usage)) }
-            let handled = down ? keyDown(usage, modifiers: flags, characters: characters) : keyUp(usage)
-            if down, handled { noteKeyTester(source: "UIKit", down: true, usage: usage, flags: flags, keysym: keys.keysym(of: usage)) }
-            return handled
+            return hardwareKey(down: down, usage, modifiers: flags, characters: characters, source: "UIKit")
         }
         guard Self.isMappable(usage, characters: characters), !Self.isMenuShortcut(usage, modifiers: flags)
         else { return false }
@@ -1322,21 +1322,38 @@ final class RemoteInputView: UIView, UIPointerInteractionDelegate, UIGestureReco
         keyArbiter.gc(usage, pressed: pressed)
     }
 
-    /// Sends what the arbiter decided.
+    /// Sends what the arbiter decided (through the ⌥Tab app switcher).
     private func applyArbitrated(_ k: ArbitratedKey) {
         let source = k.source == .gc ? (k.uikitSaw ? "GC+UIKit" : "GC") : "UIKit"
         switch k.kind {
         case .down:
-            keyDown(k.usage, modifiers: k.flags, characters: k.characters)
-            noteKeyTester(source: source, down: true, usage: k.usage, flags: k.flags, keysym: keys.keysym(of: k.usage))
+            hardwareKey(down: true, k.usage, modifiers: k.flags, characters: k.characters, source: source)
         case .up:
-            noteKeyTester(source: source, down: false, usage: k.usage, flags: k.flags, keysym: keys.keysym(of: k.usage))
-            keyUp(k.usage)
+            hardwareKey(down: false, k.usage, modifiers: k.flags, characters: k.characters, source: source)
         case .tap:
-            guard keyDown(k.usage, modifiers: k.flags, characters: k.characters) else { return }
-            noteKeyTester(source: source, down: true, usage: k.usage, flags: k.flags, keysym: keys.keysym(of: k.usage))
-            keyUp(k.usage)
+            guard hardwareKey(down: true, k.usage, modifiers: k.flags, characters: k.characters, source: source)
+            else { return }
+            hardwareKey(down: false, k.usage, modifiers: k.flags, characters: k.characters, source: source)
         }
+    }
+
+    /// One hardware key event, remapped by AppSwitcherChord (⌥Tab → ⌘Tab),
+    /// to keyDown / keyUp. False: the (last) key has no keysym (passed on).
+    @discardableResult
+    private func hardwareKey(down: Bool, _ usage: UIKeyboardHIDUsage, modifiers flags: UIKeyModifierFlags,
+                             characters: String, source: String) -> Bool {
+        let events = appSwitcher.map(.init(down: down, usage: usage, flags: flags, characters: characters))
+        var handled = events.isEmpty
+        for e in events {
+            if e.down {
+                handled = keyDown(e.usage, modifiers: e.flags, characters: e.characters)
+                if handled { noteKeyTester(source: source, down: true, usage: e.usage, flags: e.flags, keysym: keys.keysym(of: e.usage)) }
+            } else {
+                noteKeyTester(source: source, down: false, usage: e.usage, flags: e.flags, keysym: keys.keysym(of: e.usage))
+                handled = keyUp(e.usage)
+            }
+        }
+        return handled
     }
 
     // MARK: keyboard tester
@@ -1435,6 +1452,7 @@ final class RemoteInputView: UIView, UIPointerInteractionDelegate, UIGestureReco
 
     private func releaseHeldKeys() {
         keyArbiter.reset()
+        appSwitcher.reset()
         repeater.cancel()
         lastSoftDelete = nil
         for ks in keys.releaseAll() where modifierHolds[ks] == nil { input?.key(down: false, keysym: ks) }
