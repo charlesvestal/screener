@@ -123,10 +123,14 @@ enum BonjourResolver {
 
     static let timeout: Duration = .seconds(5)
 
-    /// The IPv4 literal and port of a discovered service: an IPv4-only TCP
-    /// connection to the service endpoint, cancelled as soon as it's ready.
+    /// The IPv4 literal and port of a discovered service: an IPv4-only UDP
+    /// "connection" to the service endpoint, cancelled as soon as it's ready.
+    /// UDP is ready once the name resolves, without sending anything: a TCP
+    /// connection here was a real connect to screensharingd, dropped at
+    /// once, and it slowed the session's own handshake right after it.
     static func resolve(_ host: DiscoveredHost, timeout: Duration = timeout) async throws -> (address: String, port: UInt16) {
-        let params = NWParameters.tcp
+        let started = ContinuousClock.now
+        let params = NWParameters.udp
         if let ip = params.defaultProtocolStack.internetProtocol as? NWProtocolIP.Options {
             ip.version = .v4
         }
@@ -169,7 +173,9 @@ enum BonjourResolver {
         } onCancel: {
             connection.cancel()
         }
-        Log.hosts.info("bonjour resolved \(private: name) → \(private: result.0):\(result.1)")
+        let took = ContinuousClock.now - started
+        let ms = took.components.seconds * 1000 + took.components.attoseconds / 1_000_000_000_000_000
+        Log.hosts.info("bonjour resolved \(private: name) → \(private: result.0):\(result.1) in \(ms) ms")
         return (result.0, result.1)
     }
 

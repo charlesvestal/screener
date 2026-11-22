@@ -170,8 +170,11 @@ actor ControlSession {
         /// `degenerateRetryLimit` re-sends.
         /// Auth gets twice this (primary + fallback attempt).
         var stepTimeout: Duration = .seconds(10)
-        var postViewerInfoSettle: Duration = .milliseconds(100)   // _POST_VIEWERINFO_SETTLE_S
-        var postToggleSettle: Duration = .milliseconds(200)       // _POST_TOGGLE_SETTLE_S
+        /// The reference's settles (_POST_VIEWERINFO_SETTLE_S 100 ms,
+        /// _POST_TOGGLE_SETTLE_S 200 ms) cost 0.3 s of every connect; the
+        /// Mac doesn't need them (TCP keeps the order; verified on device).
+        var postViewerInfoSettle: Duration = .zero
+        var postToggleSettle: Duration = .zero
         var cursorPollInterval: Duration = .milliseconds(500)     // session._TX_INTERVAL_S
         var degenerateRetryInterval: Duration = .milliseconds(200) // _DEGENERATE_RETRY_INTERVAL_S
         var degenerateRetryLimit = 16                              // _DEGENERATE_RETRY_LIMIT
