@@ -891,7 +891,8 @@ final class ScrollSpeedTests: XCTestCase {
         var n = 0
     }
 
-    /// Messages sent for one 20-point touch scroll at `speed` (under the 50-tick cap).
+    /// Messages sent for one 20-point touch scroll at `speed` (under the
+    /// 50-tick cap), on the wheel-click fallback.
     private func scrollMessages(speed: CGFloat) async -> Int {
         let counter = Counter()
         let input = InputController(contentKey: nil, serverWidth: 200, serverHeight: 100,
@@ -901,6 +902,7 @@ final class ScrollSpeedTests: XCTestCase {
         let clock = FakeRepeatClock()
         let view = RemoteInputView(frame: CGRect(x: 0, y: 0, width: 200, height: 100), repeatSchedule: clock.schedule)
         view.input = input
+        view.preferences.preciseScroll = false
         view.perform(.moveTo(CGPoint(x: 100, y: 50)))
         await input.flush()
         let before = counter.n
@@ -916,6 +918,37 @@ final class ScrollSpeedTests: XCTestCase {
         XCTAssertEqual(fast, 2 * base)
         let slow = await scrollMessages(speed: 0.5)
         XCTAssertEqual(slow, base / 2)
+    }
+
+    /// The precise point delta sent for one 20-point touch scroll at `speed`.
+    private func precisePoints(speed: CGFloat) async -> Int32? {
+        final class Sink: @unchecked Sendable { var sent: [Data] = [] }
+        let sink = Sink()
+        let input = InputController(contentKey: nil, serverWidth: 200, serverHeight: 100,
+                                    send: { sink.sent.append($0) })
+        input.pointScale = 1
+        input.scrollSpeed = speed
+        let view = RemoteInputView(frame: CGRect(x: 0, y: 0, width: 200, height: 100),
+                                   repeatSchedule: FakeRepeatClock().schedule)
+        view.input = input
+        view.preferences.preciseScroll = true
+        view.perform(.moveTo(CGPoint(x: 100, y: 50)))
+        view.perform(.scroll(CGPoint(x: 0, y: 20)))
+        await input.flush()
+        return sink.sent.compactMap { d -> Int32? in
+            let b = [UInt8](d)
+            guard b.count == 58, b[0] == 0x17, b[41] == 2 else { return nil }
+            return Int32(bitPattern: UInt32(b[30]) << 24 | UInt32(b[31]) << 16 | UInt32(b[32]) << 8 | UInt32(b[33]))
+        }.first
+    }
+
+    func testScrollSpeedScalesPreciseTouchScrolls() async {
+        let base = await precisePoints(speed: 1)
+        let fast = await precisePoints(speed: 2)
+        let slow = await precisePoints(speed: 0.5)
+        XCTAssertEqual(base, 20)                          // 1 host point per view point here
+        XCTAssertEqual(fast, 40)
+        XCTAssertEqual(slow, 10)
     }
 
     func testSessionReadsTheClampedSetting() {

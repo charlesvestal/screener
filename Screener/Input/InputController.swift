@@ -115,6 +115,11 @@ final class InputController {
         }
     }
 
+    /// Apple precise-scroll messages (PreciseScroll), in order, never coalesced.
+    func send(preciseScroll messages: [Data]) {
+        for m in messages { enqueue(m, coalescable: false) }
+    }
+
     /// input.py key_event.
     func key(down: Bool, keysym: UInt32) {
         guard keysym != 0 else { return }

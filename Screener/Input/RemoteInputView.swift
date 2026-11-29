@@ -176,6 +176,7 @@ final class RemoteInputView: UIView, UIPointerInteractionDelegate, UIGestureReco
             lastPointerLocation = nil
             shake.reset()
             stopInertia()
+            precise = PreciseScroll()                    // a new session starts with no gesture open
             if input != nil { reloadPreferences() }     // session start
             updatePointerLock()
             updateGCKeyboard()
@@ -269,6 +270,12 @@ final class RemoteInputView: UIView, UIPointerInteractionDelegate, UIGestureReco
     }()
     private var inertia: ScrollInertia?
     private var inertiaLink: CADisplayLink?
+    /// Host points per view point for the running momentum (the trackpad's
+    /// 1:1, or a touch scroll's speed-scaled rate), fixed when it starts.
+    private var inertiaSpeed: CGFloat = 1
+    /// Apple precise-scroll state (PreciseScroll) for trackpad and touch
+    /// scrolls when `preferences.preciseScroll` is on.
+    private var precise = PreciseScroll()
     private var lastLayoutSize = CGSize.zero
     private var shake = ShakeDetector()
     private let gcKeyboard = GCKeyboardSource()
@@ -866,7 +873,57 @@ final class RemoteInputView: UIView, UIPointerInteractionDelegate, UIGestureReco
         if g.state == .began { stopInertia() }
         let d = delta(g)
         guard !pointerLocked else { return }          // GCMouse has the scroll
-        continuousScroll(d, at: g.location(in: self))
+        guard preferences.preciseScroll else { return continuousScroll(d, at: g.location(in: self)) }
+        let at = g.location(in: self)
+        switch g.state {
+        case .began:
+            preciseBegin(at: at)
+            preciseChange(d, speed: 1, at: at)
+        case .changed:
+            preciseChange(d, speed: 1, at: at)
+        case .ended:
+            preciseEnd(at: at)
+            // The trackpad's own momentum ends with the pan; a Mac makes
+            // none of its own, so carry the release velocity on, as a Mac
+            // trackpad's driver does.
+            startInertia(g.velocity(in: self), speed: 1)
+        default:
+            preciseEnd(at: at, cancelled: true)
+        }
+    }
+
+    // MARK: precise scroll (AppleScroll)
+
+    /// Host points per view point at the current zoom, signed by Settings →
+    /// Scroll direction, so the content follows the fingers.
+    private func preciseDelta(_ d: CGPoint, speed: CGFloat) -> (dx: Double, dy: Double)? {
+        guard let input else { return nil }
+        let k = Double(speed * input.scrollTicksPerPoint(viewSize: bounds.size, zoom: viewport.value.scale))
+            * Double(preferences.scrollDirection.sign)
+        return (Double(d.x) * k, Double(d.y) * k)
+    }
+
+    /// Where a precise scroll lands: the pointer, placed first if unknown
+    /// (a Mac hit-tests a scroll against its pointer).
+    private func preciseAnchor(fallback: CGPoint) -> (x: Int, y: Int)? {
+        if lastHost == nil { movePointer(to: fallback, coalescable: false) }
+        return lastHost
+    }
+
+    private func preciseBegin(at point: CGPoint) {
+        guard let input, let a = preciseAnchor(fallback: point) else { return }
+        input.send(preciseScroll: precise.begin(x: a.x, y: a.y))
+    }
+
+    private func preciseChange(_ d: CGPoint, speed: CGFloat, at point: CGPoint) {
+        guard d != .zero, let input, let s = preciseDelta(d, speed: speed),
+              let a = preciseAnchor(fallback: point) else { return }
+        input.send(preciseScroll: precise.change(dx: s.dx, dy: s.dy, x: a.x, y: a.y))
+    }
+
+    private func preciseEnd(at point: CGPoint, cancelled: Bool = false) {
+        guard let input, precise.inGesture, let a = preciseAnchor(fallback: point) else { return }
+        input.send(preciseScroll: precise.end(x: a.x, y: a.y, cancelled: cancelled))
     }
 
     /// A hardware trackpad's continuous scroll of `d` view points (1:1).
@@ -893,7 +950,21 @@ final class RemoteInputView: UIView, UIPointerInteractionDelegate, UIGestureReco
         scrollAtPointer(ticks, fallback: point)
     }
 
-    /// A finger scroll (or a momentum step) of `d` view points.
+    /// A two-finger touch scroll of `d` view points.
+    func touchScrolled(_ d: CGPoint) {
+        guard preferences.preciseScroll, let input else { return scrollTouch(d) }
+        if d.y != 0 { feedback?.feedback(.scrolled(dy: d.y)) }
+        preciseChange(d, speed: input.scrollSpeed, at: CGPoint(x: bounds.midX, y: bounds.midY))
+    }
+
+    /// The fingers of a touch scroll lifted at `velocity`.
+    func touchScrollEnded(_ velocity: CGPoint) {
+        guard preferences.preciseScroll, let input else { return startInertia(velocity) }
+        preciseEnd(at: CGPoint(x: bounds.midX, y: bounds.midY))
+        startInertia(velocity, speed: input.scrollSpeed)
+    }
+
+    /// A finger scroll (or a momentum step) of `d` view points, as wheel ticks.
     func scrollTouch(_ d: CGPoint) {
         guard let input else { return }
         if d.y != 0 { feedback?.feedback(.scrolled(dy: d.y)) }
@@ -904,11 +975,13 @@ final class RemoteInputView: UIView, UIPointerInteractionDelegate, UIGestureReco
 
     // MARK: scroll momentum
 
-    /// Starts momentum after a finger scroll left at `velocity` (vertical
-    /// only, as the wire's scroll).
-    func startInertia(_ velocity: CGPoint) {
+    /// Starts momentum after a finger scroll left at `velocity`: vertical
+    /// only as wheel ticks, both axes as precise scrolling (`speed` set).
+    func startInertia(_ velocity: CGPoint, speed: CGFloat? = nil) {
         stopInertia()
-        guard input != nil, let run = ScrollInertia(velocity: CGPoint(x: 0, y: velocity.y)) else {
+        inertiaSpeed = speed ?? 1
+        let v = speed == nil ? CGPoint(x: 0, y: velocity.y) : velocity
+        guard input != nil, let run = ScrollInertia(velocity: v) else {
             feedback?.feedback(.scrollEnded)
             return
         }
@@ -923,6 +996,9 @@ final class RemoteInputView: UIView, UIPointerInteractionDelegate, UIGestureReco
         inertiaLink?.invalidate()
         inertiaLink = nil
         inertia = nil
+        if precise.inMomentum, let input, let a = lastHost {
+            input.send(preciseScroll: precise.endMomentum(x: a.x, y: a.y))
+        }
         if wasCoasting { feedback?.feedback(.scrollEnded) }
     }
 
@@ -932,7 +1008,11 @@ final class RemoteInputView: UIView, UIPointerInteractionDelegate, UIGestureReco
         let dt = min(1.0 / 30, max(1.0 / 240, link.targetTimestamp - link.timestamp))
         guard var run = inertia, let d = run.step(dt) else { return stopInertia() }
         inertia = run
-        scrollTouch(d)
+        guard preferences.preciseScroll else { return scrollTouch(d) }
+        if d.y != 0 { feedback?.feedback(.scrolled(dy: d.y)) }
+        guard let input, let s = preciseDelta(d, speed: inertiaSpeed),
+              let a = preciseAnchor(fallback: CGPoint(x: bounds.midX, y: bounds.midY)) else { return }
+        input.send(preciseScroll: precise.momentum(dx: s.dx, dy: s.dy, x: a.x, y: a.y))
     }
 
     // MARK: touch clicks
@@ -964,9 +1044,9 @@ final class RemoteInputView: UIView, UIPointerInteractionDelegate, UIGestureReco
         case .button(let b, let down):
             pressButton(b, down: down)
         case .scroll(let d):
-            scrollTouch(d)
+            touchScrolled(d)
         case .scrollEnded(let v):
-            startInertia(v)
+            touchScrollEnded(v)
         case .zoom(let factor, let center, let pan):
             zoom(by: factor, around: center, pan: pan)
         case .resetZoom:

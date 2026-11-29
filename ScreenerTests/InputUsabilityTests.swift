@@ -613,7 +613,7 @@ final class ScrollDirectionWireTests: XCTestCase {
         var sent: [Data] { lock.withLock { _sent } }
     }
 
-    private func make(_ dir: ScrollDirection) -> (RemoteInputView, InputController, Sink) {
+    private func make(_ dir: ScrollDirection, precise: Bool = false) -> (RemoteInputView, InputController, Sink) {
         let sink = Sink()
         let input = InputController(contentKey: nil, serverWidth: 1600, serverHeight: 1000,
                                     send: { sink.append($0) })
@@ -621,6 +621,7 @@ final class ScrollDirectionWireTests: XCTestCase {
                                    repeatSchedule: FakeRepeatClock().schedule)
         view.input = input
         view.preferences.scrollDirection = dir
+        view.preferences.preciseScroll = precise
         view.perform(.moveBy(.zero))
         return (view, input, sink)
     }
@@ -650,8 +651,28 @@ final class ScrollDirectionWireTests: XCTestCase {
 
     // Each: a "fingers / content moving down" motion = scroll up when natural.
 
-    func testTouchScroll() async {
+    func testTouchScroll() async {                                     // wheel-click fallback
         await check { $0.perform(.scroll(CGPoint(x: 0, y: 60))) }
+    }
+
+    /// Precise scrolling: the point delta of every changed sample sent.
+    private func preciseDY(_ dir: ScrollDirection, _ path: (RemoteInputView) -> Void) async -> [Int32] {
+        let (view, input, sink) = make(dir, precise: true)
+        path(view)
+        await input.flush()
+        return sink.sent.compactMap { d -> Int32? in
+            let b = [UInt8](d)
+            guard b.count == 58, b[0] == 0x17, b[41] == 2 else { return nil }    // scroll, phase changed
+            return Int32(bitPattern: UInt32(b[30]) << 24 | UInt32(b[31]) << 16 | UInt32(b[32]) << 8 | UInt32(b[33]))
+        }
+    }
+
+    func testPreciseTouchScrollDirection() async {
+        let natural = await preciseDY(.natural) { $0.perform(.scroll(CGPoint(x: 0, y: 60))) }
+        let reversed = await preciseDY(.reversed) { $0.perform(.scroll(CGPoint(x: 0, y: 60))) }
+        XCTAssertEqual(natural.count, 1)
+        XCTAssertGreaterThan(natural.first ?? 0, 0)                // positive = scroll up, as CGEvent
+        XCTAssertEqual(reversed.map { -$0 }, natural)
     }
 
     func testTouchMomentum() async {

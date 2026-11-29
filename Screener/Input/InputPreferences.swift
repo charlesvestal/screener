@@ -96,11 +96,15 @@ enum HoldDragDelay: String, CaseIterable, Sendable {
 
 struct InputPreferences: Equatable, Sendable {
     static let keyboardTesterKey = "input.keyboardTester"
+    static let preciseScrollKey = "input.preciseScroll"
 
     var tapDelay = TapClickDelay.default
     var scrollDirection = ScrollDirection.default
     var holdDelay = HoldDragDelay.default
     var keyboardTester = false
+    /// Scroll with Apple's precise trackpad events (AppleScroll) rather than
+    /// wheel clicks. On unless turned off (e.g. `-preciseScroll NO` at launch).
+    var preciseScroll = true
     /// Hardware mouse / trackpad under pointer lock (PointerScaling).
     var pointerSpeed = PointerScaling.defaultSpeed
     /// Trackpad-mode finger moves (PointerScaling).
@@ -119,6 +123,9 @@ struct InputPreferences: Equatable, Sendable {
             p.holdDelay = v
         }
         p.keyboardTester = d.bool(forKey: keyboardTesterKey)
+        if d.object(forKey: preciseScrollKey) != nil {
+            p.preciseScroll = d.bool(forKey: preciseScrollKey)
+        }
         if d.object(forKey: PointerScaling.pointerSpeedKey) != nil {
             p.pointerSpeed = PointerScaling.clamp(d.double(forKey: PointerScaling.pointerSpeedKey))
         }

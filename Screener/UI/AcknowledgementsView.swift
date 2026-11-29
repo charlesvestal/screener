@@ -2,7 +2,7 @@ import SwiftUI
 
 /// About / Acknowledgements sheet (from the host list toolbar): the license
 /// and the bundled THIRD_PARTY_NOTICES text (iShareScreen AGPL-3.0 origin,
-/// BigInt MIT notice).
+/// BigInt and rootshell-vnc MIT notices).
 struct AcknowledgementsView: View {
     @Environment(\.dismiss) private var dismiss
 

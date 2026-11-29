@@ -33,6 +33,9 @@ enum ClientMessage {
     static let typeAutoPasteboard: UInt8 = 0x15
     static let typeSetDisplayConfiguration: UInt8 = 0x1d
     static let typeViewerInfo: UInt8 = 0x21
+    /// Apple's versioned input event (type 23); `AppleScroll` builds the
+    /// precise-scroll subtypes.
+    static let typeAppleInputEvent: UInt8 = 0x17
 
     /// rfb.HP_ENCODINGS_FULL. -239 (RichCursor) is intentionally absent; the
     /// cached-cursor pseudo-encoding 1104 (0x450) is used instead.
@@ -274,5 +277,5 @@ enum ClientMessage {
         return w.data
     }
 
-    private static func clampU16(_ v: Int) -> UInt16 { UInt16(max(0, min(0xFFFF, v))) }
+    static func clampU16(_ v: Int) -> UInt16 { UInt16(max(0, min(0xFFFF, v))) }
 }
