@@ -17,6 +17,7 @@ High Performance mode is the protocol Apple's own Screen Sharing app uses betwee
 **Touch and pointer**
 - Two touch modes: **Trackpad**, where your finger moves a relative cursor with speed-dependent acceleration (the default), and **Touch**, where the cursor goes wherever you tap.
 - Gestures modelled on Screens: tap to click, double-tap to double-click, two-finger tap to right-click, three-finger tap to middle-click, two-finger scrolling with momentum, and pinch to zoom.
+- Scrolling reaches the Mac as a real trackpad gesture, as Apple's own viewer sends it: pixel-exact, sideways as well as up and down, with rubber-banding at the ends of a page and momentum after a flick. This applies to a hardware trackpad, including under pointer lock, and to two-finger scrolling on the screen.
 - Touch and hold, then drag: one finger drags with the left button (blue ring), two fingers with the right (red), three with the middle (green). The hold delay is adjustable.
 - Three-finger swipes send the Mac's trackpad gestures: left and right switch Spaces, up opens Mission Control, down opens App Exposé.
 - Visual feedback: ripples where clicks land, a halo and trail on the cursor, and shake to locate the pointer. Reduce Motion is respected.
@@ -135,6 +136,7 @@ Screener works day to day against Apple-silicon Macs. Things to know:
 
 - **[iShareScreen](https://github.com/renegadelink/iShareScreen)** (AGPL-3.0). Screener's High Performance protocol logic (handshake, authentication, record layer, media negotiation, SRTP/RTCP transport, video assembly and input) is ported in part from this Python implementation. It's included as a submodule under `Reference/`. Thank you to its authors for the original reverse-engineering work.
 - **[BigInt](https://github.com/attaswift/BigInt)** by Károly Lőrentey (MIT). Vendored in `Vendor/BigInt` for the SRP arithmetic.
+- **[rootshell-vnc](https://github.com/kitknox/rootshell-vnc)** by Rootshell LLC, Kit Knox (MIT). Screener's precise-scroll messages follow its wire layouts.
 
 Full notices are in [THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES) and in the app under Hosts › About › Acknowledgements.
 
