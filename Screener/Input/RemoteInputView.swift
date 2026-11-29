@@ -142,6 +142,8 @@ final class RemoteInputView: UIView, UIPointerInteractionDelegate, UIGestureReco
         /// Pointer lock: GCMouse scroll units → view points of "finger"
         /// travel (sign: + = content follows a downward swipe). Tune on device.
         static let lockedScrollPoints: CGFloat = 1
+        /// How long after a UIKit trackpad scroll GCMouse scrolls are ignored.
+        static let trackpadScrollShadow: TimeInterval = 0.5
     }
 
     /// How finger touches drive the pointer (the floating menu's Input Mode).
@@ -273,6 +275,8 @@ final class RemoteInputView: UIView, UIPointerInteractionDelegate, UIGestureReco
     /// Host points per view point for the running momentum (the trackpad's
     /// 1:1, or a touch scroll's speed-scaled rate), fixed when it starts.
     private var inertiaSpeed: CGFloat = 1
+    /// When UIKit last delivered a trackpad scroll (`now()` seconds).
+    private var lastTrackpadScroll: TimeInterval = -.infinity
     /// Apple precise-scroll state (PreciseScroll) for trackpad and touch
     /// scrolls when `preferences.preciseScroll` is on.
     private var precise = PreciseScroll()
@@ -872,8 +876,14 @@ final class RemoteInputView: UIView, UIPointerInteractionDelegate, UIGestureReco
         guard input != nil else { return }
         if g.state == .began { stopInertia() }
         let d = delta(g)
-        guard !pointerLocked else { return }          // GCMouse has the scroll
-        guard preferences.preciseScroll else { return continuousScroll(d, at: g.location(in: self)) }
+        guard preferences.preciseScroll else {
+            guard !pointerLocked else { return }      // GCMouse has the scroll
+            return continuousScroll(d, at: g.location(in: self))
+        }
+        // UIKit keeps delivering a trackpad's phased scroll under pointer
+        // lock too (alongside GCMouse's unphased one), so it drives precise
+        // scrolling either way; lockedScrolled stands aside meanwhile.
+        noteTrackpadScroll()
         let at = g.location(in: self)
         switch g.state {
         case .began:
@@ -893,6 +903,15 @@ final class RemoteInputView: UIView, UIPointerInteractionDelegate, UIGestureReco
     }
 
     // MARK: precise scroll (AppleScroll)
+
+    /// A UIKit trackpad scroll just arrived.
+    func noteTrackpadScroll() { lastTrackpadScroll = now() }
+
+    /// GCMouse's scroll duplicates a recent UIKit trackpad scroll (which
+    /// precise scrolling uses) and is dropped.
+    var gcScrollShadowed: Bool {
+        preferences.preciseScroll && now() - lastTrackpadScroll < Tuning.trackpadScrollShadow
+    }
 
     /// Host points per view point at the current zoom, signed by Settings →
     /// Scroll direction, so the content follows the fingers.
@@ -1269,6 +1288,10 @@ final class RemoteInputView: UIView, UIPointerInteractionDelegate, UIGestureReco
 
     private func lockedScrolled(dy: CGFloat) {
         guard pointerLocked else { return }
+        // A trackpad's scroll arrives from UIKit as well (trackpadScroll);
+        // GCMouse's copy, which runs on briefly after it, is dropped. A wheel
+        // mouse produces only this one.
+        if gcScrollShadowed { return }
         stopInertia()
         lockedScroll(dy: dy)
     }

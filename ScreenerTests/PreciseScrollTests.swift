@@ -137,6 +137,29 @@ final class PreciseScrollTests: XCTestCase {
         d.removePersistentDomain(forName: "PreciseScrollTests")
     }
 
+    // MARK: pointer lock
+
+    /// Under pointer lock a trackpad scroll comes from UIKit (precise) and
+    /// from GCMouse; GCMouse's copy is dropped for half a second after
+    /// UIKit's, and a wheel mouse (GCMouse only) is unaffected.
+    @MainActor
+    func testGCMouseScrollStandsAsideForATrackpadScroll() {
+        var t: TimeInterval = 100
+        let view = RemoteInputView(frame: CGRect(x: 0, y: 0, width: 100, height: 100),
+                                   repeatSchedule: FakeRepeatClock().schedule)
+        view.now = { t }
+        view.preferences.preciseScroll = true
+        XCTAssertFalse(view.gcScrollShadowed)            // wheel mouse: never seen a trackpad
+        view.noteTrackpadScroll()
+        t += 0.3
+        XCTAssertTrue(view.gcScrollShadowed)
+        t += 0.3
+        XCTAssertFalse(view.gcScrollShadowed)
+        view.noteTrackpadScroll()
+        view.preferences.preciseScroll = false
+        XCTAssertFalse(view.gcScrollShadowed)            // old path: GCMouse has the scroll
+    }
+
     // MARK: helpers
 
     private static func u16(_ d: Data, at i: Int) -> UInt16 {
